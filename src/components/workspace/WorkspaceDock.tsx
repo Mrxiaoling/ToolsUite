@@ -22,6 +22,11 @@ import { useRttSessionStore } from '@/tools/rtt/store/rttSessionStore';
 import { rttDisconnect, rttStopRecording } from '@/tools/rtt/api';
 import { BinToolPanel } from '@/tools/bin/components/BinToolPanel';
 import { useBinToolkitStore } from '@/tools/bin/store/binToolkitStore';
+import { SerialToolPanel } from '@/tools/serial/components/SerialToolPanel';
+import { useSerialSessionStore } from '@/tools/serial/store/serialSessionStore';
+import { serialDisconnect, serialStopRecording } from '@/tools/serial/api';
+import { WaveformToolPanel } from '@/tools/waveform/components/WaveformToolPanel';
+import { useWaveformStore } from '@/tools/waveform/store/waveformStore';
 import {
   TabCloseContext,
   TabHeader,
@@ -40,9 +45,21 @@ export interface OpenBinToolkitOptions {
   title?: string;
 }
 
+export interface OpenSerialSessionOptions {
+  initialPresetId?: string;
+  autoConnectMock?: boolean;
+  title?: string;
+}
+
+export interface OpenWaveformPlotterOptions {
+  title?: string;
+}
+
 export interface WorkspaceDockHandle {
   openRttSession: (options?: OpenRttSessionOptions) => void;
   openBinToolkit: (options?: OpenBinToolkitOptions) => void;
+  openSerialSession: (options?: OpenSerialSessionOptions) => void;
+  openWaveformPlotter: (options?: OpenWaveformPlotterOptions) => void;
   openTool: (toolId: ToolId) => void;
   startMockDemo: () => void;
 }
@@ -57,10 +74,14 @@ function generateSessionId(prefix = 'rtt'): string {
 const DockviewActionsContext = React.createContext<{
   openRttSession: (options?: OpenRttSessionOptions) => void;
   openBinToolkit: (options?: OpenBinToolkitOptions) => void;
+  openSerialSession: (options?: OpenSerialSessionOptions) => void;
+  openWaveformPlotter: (options?: OpenWaveformPlotterOptions) => void;
   isUserRenamed: (panelId: string) => boolean;
 }>({
   openRttSession: () => {},
   openBinToolkit: () => {},
+  openSerialSession: () => {},
+  openWaveformPlotter: () => {},
   isUserRenamed: () => false,
 });
 
@@ -141,11 +162,92 @@ const BinPanelWrapper: React.FC<IDockviewPanelProps<WorkspaceTabParams>> = ({
   );
 };
 
+const SerialPanelWrapper: React.FC<IDockviewPanelProps<WorkspaceTabParams>> = ({
+  api,
+  params,
+}) => {
+  const { isUserRenamed } = React.useContext(DockviewActionsContext);
+  const [isActive, setIsActive] = useState<boolean>(api.isActive);
+
+  useEffect(() => {
+    setIsActive(api.isActive);
+    const disposable = api.onDidActiveChange((e) => {
+      setIsActive(e.isActive);
+    });
+    return () => disposable.dispose();
+  }, [api]);
+
+  const handleTitleChange = useCallback(
+    (nextTitle: string) => {
+      const trimmed = nextTitle.trim();
+      if (!trimmed || isUserRenamed(api.id)) {
+        return;
+      }
+      api.setTitle(trimmed);
+    },
+    [api, isUserRenamed],
+  );
+
+  return (
+    <div className="h-full w-full overflow-hidden bg-[var(--bg-panel)]">
+      <SerialToolPanel
+        sessionId={params.sessionId}
+        initialPresetId={params.initialPresetId}
+        autoConnectMock={params.autoConnectMock}
+        isActive={isActive}
+        onTitleChange={handleTitleChange}
+      />
+    </div>
+  );
+};
+
+const WaveformPanelWrapper: React.FC<IDockviewPanelProps<WorkspaceTabParams>> = ({
+  api,
+  params,
+}) => {
+  const { isUserRenamed } = React.useContext(DockviewActionsContext);
+  const [isActive, setIsActive] = useState<boolean>(api.isActive);
+
+  useEffect(() => {
+    setIsActive(api.isActive);
+    const disposable = api.onDidActiveChange((e) => {
+      setIsActive(e.isActive);
+    });
+    return () => disposable.dispose();
+  }, [api]);
+
+  const handleTitleChange = useCallback(
+    (nextTitle: string) => {
+      const trimmed = nextTitle.trim();
+      if (!trimmed || isUserRenamed(api.id)) {
+        return;
+      }
+      api.setTitle(trimmed);
+    },
+    [api, isUserRenamed],
+  );
+
+  return (
+    <div className="h-full w-full overflow-hidden bg-[var(--bg-panel)]">
+      <WaveformToolPanel
+        sessionId={params.sessionId}
+        isActive={isActive}
+        onTitleChange={handleTitleChange}
+      />
+    </div>
+  );
+};
+
 const RightHeaderActions: React.FC<IDockviewHeaderActionsProps> = ({
   containerApi,
 }) => {
   const t = useT();
-  const { openRttSession, openBinToolkit } = React.useContext(DockviewActionsContext);
+  const {
+    openRttSession,
+    openBinToolkit,
+    openSerialSession,
+    openWaveformPlotter,
+  } = React.useContext(DockviewActionsContext);
 
   const handleNewTab = () => {
     const activeParams = containerApi?.activePanel?.params as
@@ -153,6 +255,14 @@ const RightHeaderActions: React.FC<IDockviewHeaderActionsProps> = ({
       | undefined;
     if (activeParams?.toolId === 'bin-toolkit') {
       openBinToolkit();
+      return;
+    }
+    if (activeParams?.toolId === 'serial-monitor') {
+      openSerialSession();
+      return;
+    }
+    if (activeParams?.toolId === 'waveform-plotter') {
+      openWaveformPlotter();
       return;
     }
     openRttSession();
@@ -176,6 +286,8 @@ const RightHeaderActions: React.FC<IDockviewHeaderActionsProps> = ({
 const PANEL_COMPONENTS = {
   'rtt-viewer': RttPanelWrapper,
   'bin-toolkit': BinPanelWrapper,
+  'serial-monitor': SerialPanelWrapper,
+  'waveform-plotter': WaveformPanelWrapper,
 };
 
 const TAB_COMPONENTS = {
@@ -194,6 +306,8 @@ export const WorkspaceDock = forwardRef<WorkspaceDockHandle>(function WorkspaceD
   const apiRef = useRef<DockviewApi | null>(null);
   const rttCounterRef = useRef(0);
   const binCounterRef = useRef(0);
+  const serialCounterRef = useRef(0);
+  const waveformCounterRef = useRef(0);
   const mockCounterRef = useRef(0);
   const userRenamedIdsRef = useRef<Set<string>>(new Set());
   const closingIdsRef = useRef<Set<string>>(new Set());
@@ -269,15 +383,84 @@ export const WorkspaceDock = forwardRef<WorkspaceDockHandle>(function WorkspaceD
     });
   }, []);
 
+  const openSerialSession = useCallback((options?: OpenSerialSessionOptions) => {
+    const api = apiRef.current;
+    if (!api) {
+      return;
+    }
+
+    const sessionId = generateSessionId('serial');
+    let title = options?.title?.trim();
+
+    if (!title) {
+      serialCounterRef.current += 1;
+      title = translateNow('shell.tab.defaultSerialTitle', {
+        index: serialCounterRef.current,
+      });
+    }
+
+    const params: WorkspaceTabParams = {
+      toolId: 'serial-monitor',
+      sessionId,
+      initialPresetId: options?.initialPresetId,
+      autoConnectMock: options?.autoConnectMock,
+    };
+
+    api.addPanel({
+      id: sessionId,
+      component: 'serial-monitor',
+      tabComponent: 'eu-tab',
+      title,
+      params,
+    });
+  }, []);
+
+  const openWaveformPlotter = useCallback(
+    (options?: OpenWaveformPlotterOptions) => {
+      const api = apiRef.current;
+      if (!api) {
+        return;
+      }
+
+      const sessionId = generateSessionId('wave');
+      let title = options?.title?.trim();
+
+      if (!title) {
+        waveformCounterRef.current += 1;
+        title = translateNow('shell.tab.defaultWaveformTitle', {
+          index: waveformCounterRef.current,
+        });
+      }
+
+      const params: WorkspaceTabParams = {
+        toolId: 'waveform-plotter',
+        sessionId,
+      };
+
+      api.addPanel({
+        id: sessionId,
+        component: 'waveform-plotter',
+        tabComponent: 'eu-tab',
+        title,
+        params,
+      });
+    },
+    [],
+  );
+
   const openTool = useCallback(
     (toolId: ToolId) => {
       if (toolId === 'rtt-viewer') {
         openRttSession();
       } else if (toolId === 'bin-toolkit') {
         openBinToolkit();
+      } else if (toolId === 'serial-monitor') {
+        openSerialSession();
+      } else if (toolId === 'waveform-plotter') {
+        openWaveformPlotter();
       }
     },
-    [openRttSession, openBinToolkit],
+    [openRttSession, openBinToolkit, openSerialSession, openWaveformPlotter],
   );
 
   const startMockDemo = useCallback(() => {
@@ -289,10 +472,19 @@ export const WorkspaceDock = forwardRef<WorkspaceDockHandle>(function WorkspaceD
     () => ({
       openRttSession,
       openBinToolkit,
+      openSerialSession,
+      openWaveformPlotter,
       openTool,
       startMockDemo,
     }),
-    [openRttSession, openBinToolkit, openTool, startMockDemo],
+    [
+      openRttSession,
+      openBinToolkit,
+      openSerialSession,
+      openWaveformPlotter,
+      openTool,
+      startMockDemo,
+    ],
   );
 
   const markUserRenamed = useCallback((panelId: string) => {
@@ -323,6 +515,58 @@ export const WorkspaceDock = forwardRef<WorkspaceDockHandle>(function WorkspaceD
       closingIdsRef.current.add(panelId);
       try {
         useBinToolkitStore.getState().removeSession(panelId);
+        userRenamedIdsRef.current.delete(panelId);
+        panel.api.close();
+      } finally {
+        closingIdsRef.current.delete(panelId);
+      }
+      return;
+    }
+
+    if (toolId === 'waveform-plotter') {
+      closingIdsRef.current.add(panelId);
+      try {
+        useWaveformStore.getState().removeSession(panelId);
+        userRenamedIdsRef.current.delete(panelId);
+        panel.api.close();
+      } finally {
+        closingIdsRef.current.delete(panelId);
+      }
+      return;
+    }
+
+    if (toolId === 'serial-monitor') {
+      const session = useSerialSessionStore.getState().sessions[panelId];
+      const isConnected =
+        session?.status === 'connected' ||
+        session?.status === 'listening' ||
+        session?.status === 'connecting' ||
+        session?.status === 'reconnecting';
+      const isRecording = Boolean(session?.recording?.is_recording);
+
+      if (isConnected || isRecording) {
+        const title = panel.title || panelId;
+        const confirmKey =
+          isConnected && isRecording
+            ? 'shell.tab.closeConfirmBoth'
+            : isRecording
+              ? 'shell.tab.closeConfirmRecording'
+              : 'shell.tab.closeConfirmConnected';
+        const confirmed = window.confirm(translateNow(confirmKey, { title }));
+        if (!confirmed) {
+          return;
+        }
+      }
+
+      closingIdsRef.current.add(panelId);
+      try {
+        if (isRecording) {
+          await serialStopRecording(panelId).catch(() => undefined);
+        }
+        if (isConnected) {
+          await serialDisconnect(panelId).catch(() => undefined);
+        }
+        useSerialSessionStore.getState().removeSession(panelId);
         userRenamedIdsRef.current.delete(panelId);
         panel.api.close();
       } finally {
@@ -389,6 +633,24 @@ export const WorkspaceDock = forwardRef<WorkspaceDockHandle>(function WorkspaceD
         const params = removed.params as Partial<WorkspaceTabParams> | undefined;
         if (params?.toolId === 'bin-toolkit') {
           useBinToolkitStore.getState().removeSession(id);
+        } else if (params?.toolId === 'waveform-plotter') {
+          useWaveformStore.getState().removeSession(id);
+        } else if (params?.toolId === 'serial-monitor') {
+          const session = useSerialSessionStore.getState().sessions[id];
+          if (session) {
+            if (session.recording?.is_recording) {
+              void serialStopRecording(id).catch(() => undefined);
+            }
+            if (
+              session.status === 'connected' ||
+              session.status === 'listening' ||
+              session.status === 'connecting' ||
+              session.status === 'reconnecting'
+            ) {
+              void serialDisconnect(id).catch(() => undefined);
+            }
+            useSerialSessionStore.getState().removeSession(id);
+          }
         } else if (params?.toolId === 'rtt-viewer') {
           const session = useRttSessionStore.getState().sessions[id];
           if (session) {
@@ -416,8 +678,20 @@ export const WorkspaceDock = forwardRef<WorkspaceDockHandle>(function WorkspaceD
   );
 
   const dockActionsCtx = useMemo(
-    () => ({ openRttSession, openBinToolkit, isUserRenamed }),
-    [openRttSession, openBinToolkit, isUserRenamed],
+    () => ({
+      openRttSession,
+      openBinToolkit,
+      openSerialSession,
+      openWaveformPlotter,
+      isUserRenamed,
+    }),
+    [
+      openRttSession,
+      openBinToolkit,
+      openSerialSession,
+      openWaveformPlotter,
+      isUserRenamed,
+    ],
   );
 
   return (

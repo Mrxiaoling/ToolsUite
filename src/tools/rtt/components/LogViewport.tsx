@@ -9,7 +9,7 @@ import type {
   TimestampMode,
   ViewMode,
 } from '../types';
-import { parseAnsi } from '../utils/ansi';
+import { detectLogPrefixColor, hasAnsiCodes, parseAnsi } from '../utils/ansi';
 import {
   applyHighlightsToSpans,
   type CompiledMatcher,
@@ -26,6 +26,7 @@ export interface LogViewportProps {
   hexBuffer: RawHexBuffer;
   timestampMode: TimestampMode;
   paused: boolean;
+  autoColorizePrefix?: boolean;
   matcher: CompiledMatcher;
   highlightEnabled: boolean;
   activeMatchLineIndex: number | null;
@@ -44,6 +45,7 @@ export const LogViewport: React.FC<LogViewportProps> = ({
   hexBuffer,
   timestampMode,
   paused,
+  autoColorizePrefix = true,
   matcher,
   highlightEnabled,
   activeMatchLineIndex,
@@ -250,6 +252,11 @@ export const LogViewport: React.FC<LogViewportProps> = ({
                         );
 
                 const isActiveMatch = activeMatchLineIndex === vItem.index;
+                const lineHasAnsi = hasAnsiCodes(line.text);
+                const prefixTint =
+                  autoColorizePrefix && !lineHasAnsi
+                    ? detectLogPrefixColor(line.text)
+                    : null;
                 const baseSpans = parseAnsi(line.text);
                 const renderedSpans: HighlightedSpan[] =
                   highlightEnabled && matcher.hasQuery
@@ -265,7 +272,7 @@ export const LogViewport: React.FC<LogViewportProps> = ({
                     key={line.id}
                     data-index={vItem.index}
                     ref={virtualizer.measureElement}
-                    className="flex items-start px-3 hover:bg-white/[0.03]"
+                    className="flex items-start px-3 hover:bg-[var(--bg-hover)]"
                     style={{
                       position: 'absolute',
                       top: 0,
@@ -285,7 +292,10 @@ export const LogViewport: React.FC<LogViewportProps> = ({
                         {ts}
                       </span>
                     )}
-                    <span className="whitespace-pre-wrap break-all">
+                    <span
+                      className="whitespace-pre-wrap break-all"
+                      style={prefixTint ? { color: prefixTint } : undefined}
+                    >
                       {renderedSpans.length === 0 ? (
                         '\u00a0'
                       ) : (
@@ -356,7 +366,7 @@ export const LogViewport: React.FC<LogViewportProps> = ({
                 <div
                   key={offsetStr}
                   data-index={vItem.index}
-                  className="flex items-center gap-4 px-3 hover:bg-white/[0.03]"
+                  className="flex items-center gap-4 px-3 hover:bg-[var(--bg-hover)]"
                   style={{
                     position: 'absolute',
                     top: 0,

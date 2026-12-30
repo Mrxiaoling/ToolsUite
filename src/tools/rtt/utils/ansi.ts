@@ -71,6 +71,45 @@ export function stripAnsi(input: string): string {
   return input.replace(ANSI_STRIP_REGEX, '');
 }
 
+// Checks for CSI / SGR ANSI escape sequences (ESC [ or 8-bit CSI 0x9B)
+// eslint-disable-next-line no-control-regex
+const HAS_ANSI_REGEX = /\x1b\[|\x9b/;
+
+export function hasAnsiCodes(text: string): boolean {
+  if (!text) return false;
+  return HAS_ANSI_REGEX.test(text);
+}
+
+// Optional leading timestamp prefix (e.g. "00:01:02.345 " or "[00:01:02.345] ")
+const LOG_PREFIX_LEAD = /^\s*(?:\[[\d:.+\s-]+\]\s*|\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+)?/;
+
+const LOG_ERROR_PREFIX =
+  /^(?:E\/|E\s|\[(?:E|ERR|ERROR|FATAL|CRIT|CRITICAL)\]|(?:ERR|ERROR|FATAL|CRITICAL):)/;
+const LOG_WARN_PREFIX =
+  /^(?:W\/|W\s|\[(?:W|WRN|WARN|WARNING)\]|(?:WRN|WARN|WARNING):)/;
+const LOG_INFO_PREFIX =
+  /^(?:I\/|I\s|\[(?:I|INF|INFO)\]|(?:INF|INFO):)/;
+const LOG_DEBUG_PREFIX =
+  /^(?:D\/|D\s|\[(?:D|DBG|DEBUG)\]|(?:DBG|DEBUG):)/;
+const LOG_TRACE_PREFIX =
+  /^(?:V\/|V\s|T\/|T\s|\[(?:V|T|VRB|TRACE|VERBOSE)\]|(?:VRB|TRACE|VERBOSE):)/;
+
+/**
+ * Detects common embedded firmware log prefixes (ESP-IDF, Zephyr, RT-Thread, EasyLogger)
+ * and returns one of 5 verified theme CSS color variables, or null if unmatched.
+ */
+export function detectLogPrefixColor(text: string): string | null {
+  if (!text) return null;
+  const trimmed = text.replace(LOG_PREFIX_LEAD, '');
+  if (!trimmed) return null;
+  if (LOG_ERROR_PREFIX.test(trimmed)) return 'var(--log-error)';
+  if (LOG_WARN_PREFIX.test(trimmed)) return 'var(--log-warn)';
+  if (LOG_INFO_PREFIX.test(trimmed)) return 'var(--log-info)';
+  if (LOG_DEBUG_PREFIX.test(trimmed)) return 'var(--log-debug)';
+  if (LOG_TRACE_PREFIX.test(trimmed)) return 'var(--accent-cyan)';
+  return null;
+}
+
 function createEmptyState(): AnsiState {
   return {
     bold: false,

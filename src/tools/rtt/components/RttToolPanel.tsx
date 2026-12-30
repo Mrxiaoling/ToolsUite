@@ -78,6 +78,7 @@ export const RttToolPanel: React.FC<RttToolPanelProps> = ({
   const [filterMode, setFilterMode] = useState<'filter' | 'highlight'>('filter');
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>('ALL');
   const [timestampMode, setTimestampMode] = useState<TimestampMode>('abs');
+  const [autoColorizePrefix, setAutoColorizePrefix] = useState(true);
   const [paused, setPaused] = useState(false);
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [jumpRequestToken, setJumpRequestToken] = useState(0);
@@ -410,6 +411,7 @@ export const RttToolPanel: React.FC<RttToolPanelProps> = ({
         invalidRegex={matcher.invalidRegex}
         levelFilter={levelFilter}
         timestampMode={timestampMode}
+        autoColorizePrefix={autoColorizePrefix}
         paused={paused}
         matchCount={matchingLineIndices.length}
         activeMatchIdx={activeMatchIdx}
@@ -425,6 +427,7 @@ export const RttToolPanel: React.FC<RttToolPanelProps> = ({
         onNextMatch={handleNextMatch}
         onChangeLevel={setLevelFilter}
         onCycleTimestampMode={handleCycleTimestampMode}
+        onToggleAutoColorizePrefix={() => setAutoColorizePrefix((v) => !v)}
         onTogglePaused={() => setPaused((v) => !v)}
         onClearChannel={() => clearChannel(sessionId, activeChannel)}
       />
@@ -438,6 +441,7 @@ export const RttToolPanel: React.FC<RttToolPanelProps> = ({
         hexBuffer={hexBuffer}
         timestampMode={timestampMode}
         paused={paused}
+        autoColorizePrefix={autoColorizePrefix}
         matcher={matcher}
         highlightEnabled={matcher.hasQuery}
         activeMatchLineIndex={activeMatchLineIndex}

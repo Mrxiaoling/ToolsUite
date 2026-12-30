@@ -9,6 +9,7 @@ import {
 import { useThemeStore } from '@/core/theme/useThemeStore';
 import { useI18nStore, useT } from '@/core/i18n';
 import { useRttSessionStore } from '@/tools/rtt/store/rttSessionStore';
+import { useSerialSessionStore } from '@/tools/serial/store/serialSessionStore';
 
 function formatByteRate(bytesPerSec: number): string {
   if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
@@ -28,16 +29,28 @@ export const StatusBar: React.FC = () => {
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
   const toggleLocale = useI18nStore((s) => s.toggleLocale);
-  const sessions = useRttSessionStore((s) => s.sessions);
+  const rttSessions = useRttSessionStore((s) => s.sessions);
+  const serialSessions = useSerialSessionStore((s) => s.sessions);
 
-  const sessionList = Object.values(sessions);
-  const sessionCount = sessionList.length;
+  const rttList = Object.values(rttSessions);
+  const serialList = Object.values(serialSessions);
+  const sessionCount = rttList.length + serialList.length;
   let connectedCount = 0;
   let recordingCount = 0;
   let totalRxBytesPerSec = 0;
 
-  for (const session of sessionList) {
+  for (const session of rttList) {
     if (session.status === 'connected') {
+      connectedCount += 1;
+    }
+    if (session.recording?.is_recording) {
+      recordingCount += 1;
+    }
+    totalRxBytesPerSec += session.stats?.rx_bytes_per_sec ?? 0;
+  }
+
+  for (const session of serialList) {
+    if (session.status === 'connected' || session.status === 'listening') {
       connectedCount += 1;
     }
     if (session.recording?.is_recording) {

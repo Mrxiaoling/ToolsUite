@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { subscribeStreamData, type StreamRxPacket } from '@/core/stream-bus';
 import {
   MAX_COMMAND_HISTORY,
   MAX_LINES_PER_CHANNEL,
@@ -159,5 +160,32 @@ describe('rttSessionStore', () => {
 
     store.removeSession('s1');
     expect(useRttSessionStore.getState().sessions.s1).toBeUndefined();
+  });
+
+  it('publishes RX data_batch chunks to stream-bus when listeners exist', () => {
+    const received: StreamRxPacket[] = [];
+    const unsubscribe = subscribeStreamData((pkt) => received.push(pkt));
+    try {
+      const store = useRttSessionStore.getState();
+      store.ensureSession('s-bus');
+      store.handleStreamEvent('s-bus', {
+        event: 'data_batch',
+        data: {
+          session_id: 's-bus',
+          chunks: [
+            { channel: 1, timestamp_ms: 42, text: '1.5,2.5\n', bytes: [49, 46, 53] },
+          ],
+        },
+      });
+      expect(received).toHaveLength(1);
+      expect(received[0].sourceType).toBe('rtt');
+      expect(received[0].sessionId).toBe('s-bus');
+      expect(received[0].channel).toBe(1);
+      expect(received[0].timestampMs).toBe(42);
+      expect(Array.from(received[0].bytes)).toEqual([49, 46, 53]);
+      expect(received[0].text).toBe('1.5,2.5\n');
+    } finally {
+      unsubscribe();
+    }
   });
 });

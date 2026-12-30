@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { getToolById, type ToolId } from '@/core/tool-registry';
 import { useT } from '@/core/i18n';
 import { useRttSessionStore } from '@/tools/rtt/store/rttSessionStore';
+import { useSerialSessionStore } from '@/tools/serial/store/serialSessionStore';
 
 export interface WorkspaceTabParams {
   toolId: ToolId;
@@ -25,7 +26,13 @@ export const TabCloseContext = React.createContext<TabCloseContextValue>({
 
 function getStatusDotStyle(status: string | undefined): {
   color: string;
-  titleKey: 'rtt.status.connected' | 'rtt.status.connecting' | 'rtt.status.reconnecting' | 'rtt.status.error' | 'rtt.status.disconnected';
+  titleKey:
+    | 'rtt.status.connected'
+    | 'rtt.status.connecting'
+    | 'rtt.status.reconnecting'
+    | 'rtt.status.error'
+    | 'rtt.status.disconnected'
+    | 'serial.status.listening';
   pulse: boolean;
 } {
   switch (status) {
@@ -33,6 +40,12 @@ function getStatusDotStyle(status: string | undefined): {
       return {
         color: 'var(--status-connected)',
         titleKey: 'rtt.status.connected',
+        pulse: false,
+      };
+    case 'listening':
+      return {
+        color: 'var(--status-connected)',
+        titleKey: 'serial.status.listening',
         pulse: false,
       };
     case 'connecting':
@@ -72,11 +85,26 @@ export const TabHeader: React.FC<IDockviewPanelHeaderProps<WorkspaceTabParams>> 
   const Icon = tool?.icon;
 
   const isRtt = params.toolId === 'rtt-viewer';
-  const session = useRttSessionStore((s) =>
+  const isSerial = params.toolId === 'serial-monitor';
+  const hasLiveStatus = isRtt || isSerial;
+
+  const rttSession = useRttSessionStore((s) =>
     isRtt ? s.sessions[params.sessionId] : undefined,
   );
-  const status = session?.status ?? 'disconnected';
-  const isRecording = Boolean(session?.recording?.is_recording);
+  const serialSession = useSerialSessionStore((s) =>
+    isSerial ? s.sessions[params.sessionId] : undefined,
+  );
+
+  const status = isRtt
+    ? (rttSession?.status ?? 'disconnected')
+    : isSerial
+      ? (serialSession?.status ?? 'disconnected')
+      : 'disconnected';
+  const isRecording = isRtt
+    ? Boolean(rttSession?.recording?.is_recording)
+    : isSerial
+      ? Boolean(serialSession?.recording?.is_recording)
+      : false;
 
   const [title, setTitle] = useState<string>(api.title ?? params.sessionId);
   const [isEditing, setIsEditing] = useState(false);
@@ -133,8 +161,8 @@ export const TabHeader: React.FC<IDockviewPanelHeaderProps<WorkspaceTabParams>> 
       onDoubleClick={startEditing}
       title={t('shell.tab.doubleClickRename')}
     >
-      {/* Connection status indicator (RTT only) */}
-      {isRtt && (
+      {/* Connection status indicator (RTT & Serial) */}
+      {hasLiveStatus && (
         <span
           className={`h-2 w-2 shrink-0 rounded-full ${statusMeta.pulse ? 'eu-connecting-pulse' : ''}`}
           style={{ backgroundColor: statusMeta.color }}
@@ -178,13 +206,13 @@ export const TabHeader: React.FC<IDockviewPanelHeaderProps<WorkspaceTabParams>> 
         </span>
       )}
 
-      {/* Recording pulsing dot (RTT only) */}
-      {isRtt && isRecording && (
+      {/* Recording pulsing dot (RTT & Serial) */}
+      {hasLiveStatus && isRecording && (
         <span
           className="eu-recording-pulse h-2 w-2 shrink-0 rounded-full"
           style={{ backgroundColor: 'var(--status-recording)' }}
-          title={t('rtt.record.recording')}
-          aria-label={t('rtt.record.recording')}
+          title={isSerial ? t('serial.record.recording') : t('rtt.record.recording')}
+          aria-label={isSerial ? t('serial.record.recording') : t('rtt.record.recording')}
         />
       )}
 

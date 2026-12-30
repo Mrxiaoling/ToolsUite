@@ -5,6 +5,7 @@ import {
   Clock,
   Filter,
   Highlighter,
+  Palette,
   Pause,
   Play,
   Search,
@@ -33,6 +34,7 @@ export interface ChannelAndFilterBarProps {
   invalidRegex: boolean;
   levelFilter: LogLevelFilter;
   timestampMode: TimestampMode;
+  autoColorizePrefix: boolean;
   paused: boolean;
   matchCount: number;
   activeMatchIdx: number;
@@ -46,6 +48,7 @@ export interface ChannelAndFilterBarProps {
   onNextMatch: () => void;
   onChangeLevel: (level: LogLevelFilter) => void;
   onCycleTimestampMode: () => void;
+  onToggleAutoColorizePrefix: () => void;
   onTogglePaused: () => void;
   onClearChannel: () => void;
 }
@@ -64,6 +67,7 @@ export const ChannelAndFilterBar: React.FC<ChannelAndFilterBarProps> = ({
   invalidRegex,
   levelFilter,
   timestampMode,
+  autoColorizePrefix,
   paused,
   matchCount,
   activeMatchIdx,
@@ -77,6 +81,7 @@ export const ChannelAndFilterBar: React.FC<ChannelAndFilterBarProps> = ({
   onNextMatch,
   onChangeLevel,
   onCycleTimestampMode,
+  onToggleAutoColorizePrefix,
   onTogglePaused,
   onClearChannel,
 }) => {
@@ -227,6 +232,31 @@ export const ChannelAndFilterBar: React.FC<ChannelAndFilterBarProps> = ({
         >
           <Clock size={12} />
           <span className="hidden md:inline">{timestampLabel}</span>
+        </button>
+
+        {/* Prefix auto-colorize toggle */}
+        <button
+          type="button"
+          onClick={onToggleAutoColorizePrefix}
+          title={t('rtt.log.autoColorizeTooltip')}
+          aria-pressed={autoColorizePrefix}
+          className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] transition-colors hover:brightness-110"
+          style={
+            autoColorizePrefix
+              ? {
+                  backgroundColor: 'var(--accent-primary-soft)',
+                  borderColor: 'var(--accent-primary-border)',
+                  color: 'var(--accent-primary)',
+                }
+              : {
+                  backgroundColor: 'transparent',
+                  borderColor: 'var(--border-default)',
+                  color: 'var(--text-muted)',
+                }
+          }
+        >
+          <Palette size={12} />
+          <span className="hidden lg:inline">{t('rtt.log.autoColorize')}</span>
         </button>
 
         {/* Pause auto-scroll */}

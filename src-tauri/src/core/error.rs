@@ -30,6 +30,9 @@ pub enum AppError {
 
     #[error("Binary format error: {0}")]
     BinFormat(String),
+
+    #[error("Serial error: {0}")]
+    Serial(String),
 }
 
 impl AppError {
@@ -44,6 +47,7 @@ impl AppError {
             AppError::Recording(_) => "recording",
             AppError::Serialization(_) => "serialization",
             AppError::BinFormat(_) => "bin_format",
+            AppError::Serial(_) => "serial",
         }
     }
 }

@@ -22,6 +22,18 @@ use crate::tools::rtt::commands::{
     rtt_save_preset, rtt_search_chips, rtt_send_down, rtt_start_recording, rtt_stop_recording,
 };
 use crate::tools::rtt::session::RttSessionManager;
+use crate::tools::serial::commands::{
+    serial_connect, serial_delete_auto_reply, serial_delete_frame_template, serial_delete_preset,
+    serial_delete_quick_send_group, serial_delete_script, serial_disconnect,
+    serial_disconnect_tcp_client, serial_export_frames, serial_list_auto_replies,
+    serial_list_frame_templates, serial_list_ports, serial_list_presets,
+    serial_list_quick_send_groups, serial_list_scripts, serial_modbus_preview,
+    serial_modbus_transact, serial_save_auto_reply, serial_save_frame_template, serial_save_preset,
+    serial_save_quick_send_group, serial_save_script, serial_send, serial_set_signals,
+    serial_start_file_send, serial_start_recording, serial_stop_file_send, serial_stop_recording,
+    serial_update_parser, waveform_export_csv, waveform_export_png,
+};
+use crate::tools::serial::session::SerialSessionManager;
 
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
@@ -47,7 +59,8 @@ pub fn run() {
             let storage = StorageService::new(config_dir)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             let rtt_manager = Arc::new(RttSessionManager::new());
-            app.manage(AppState::new(storage, rtt_manager));
+            let serial_manager = Arc::new(SerialSessionManager::new());
+            app.manage(AppState::new(storage, rtt_manager, serial_manager));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -87,6 +100,37 @@ pub fn run() {
             bin_list_struct_templates,
             bin_save_struct_template,
             bin_delete_struct_template,
+            serial_list_ports,
+            serial_connect,
+            serial_disconnect,
+            serial_send,
+            serial_set_signals,
+            serial_update_parser,
+            serial_disconnect_tcp_client,
+            serial_start_recording,
+            serial_stop_recording,
+            serial_export_frames,
+            serial_list_presets,
+            serial_save_preset,
+            serial_delete_preset,
+            serial_list_quick_send_groups,
+            serial_save_quick_send_group,
+            serial_delete_quick_send_group,
+            serial_list_auto_replies,
+            serial_save_auto_reply,
+            serial_delete_auto_reply,
+            serial_list_scripts,
+            serial_save_script,
+            serial_delete_script,
+            serial_list_frame_templates,
+            serial_save_frame_template,
+            serial_delete_frame_template,
+            serial_start_file_send,
+            serial_stop_file_send,
+            serial_modbus_preview,
+            serial_modbus_transact,
+            waveform_export_csv,
+            waveform_export_png,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -97,9 +141,11 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
         ) {
             if let Some(state) = app_handle.try_state::<AppState>() {
-                let manager = Arc::clone(&state.rtt_manager);
+                let rtt_manager = Arc::clone(&state.rtt_manager);
+                let serial_manager = Arc::clone(&state.serial_manager);
                 tauri::async_runtime::block_on(async move {
-                    manager.disconnect_all().await;
+                    rtt_manager.disconnect_all().await;
+                    serial_manager.disconnect_all().await;
                 });
             }
         }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAnsi, stripAnsi } from './ansi';
+import { detectLogPrefixColor, hasAnsiCodes, parseAnsi, stripAnsi } from './ansi';
 
 describe('ansi utils', () => {
   it('returns plain text untouched when no escapes exist', () => {
@@ -50,5 +50,69 @@ describe('ansi utils', () => {
   it('handles partial/empty input safely', () => {
     expect(parseAnsi('')).toEqual([]);
     expect(stripAnsi('')).toBe('');
+  });
+
+  it('detects ANSI CSI/SGR codes via hasAnsiCodes', () => {
+    expect(hasAnsiCodes('')).toBe(false);
+    expect(hasAnsiCodes('I/main: plain log')).toBe(false);
+    expect(hasAnsiCodes('\x1b[31mI/main: colored\x1b[0m')).toBe(true);
+    expect(hasAnsiCodes('\x9b32mCSI\x9b0m')).toBe(true);
+  });
+
+  it('detects 5-color embedded firmware log prefixes', () => {
+    // Error (RT-Thread, ESP-IDF, brackets, colon)
+    expect(detectLogPrefixColor('E/drv: bus fault')).toBe('var(--log-error)');
+    expect(detectLogPrefixColor('E (1234) main: crash')).toBe('var(--log-error)');
+    expect(detectLogPrefixColor('[E] oops')).toBe('var(--log-error)');
+    expect(detectLogPrefixColor('[ERR] crc fail')).toBe('var(--log-error)');
+    expect(detectLogPrefixColor('[ERROR] fatal')).toBe('var(--log-error)');
+    expect(detectLogPrefixColor('ERR: timeout')).toBe('var(--log-error)');
+
+    // Warn
+    expect(detectLogPrefixColor('W/net: retry')).toBe('var(--log-warn)');
+    expect(detectLogPrefixColor('W (42) wifi: weak')).toBe('var(--log-warn)');
+    expect(detectLogPrefixColor('[W] low vbat')).toBe('var(--log-warn)');
+    expect(detectLogPrefixColor('[WARN] drift')).toBe('var(--log-warn)');
+    expect(detectLogPrefixColor('[WARNING] temp')).toBe('var(--log-warn)');
+    expect(detectLogPrefixColor('WARN: queue full')).toBe('var(--log-warn)');
+
+    // Info
+    expect(detectLogPrefixColor('I/sys: boot ok')).toBe('var(--log-info)');
+    expect(detectLogPrefixColor('I (10) app: started')).toBe('var(--log-info)');
+    expect(detectLogPrefixColor('[I] ready')).toBe('var(--log-info)');
+    expect(detectLogPrefixColor('[INFO] connected')).toBe('var(--log-info)');
+    expect(detectLogPrefixColor('INFO: fw v1.0')).toBe('var(--log-info)');
+
+    // Debug
+    expect(detectLogPrefixColor('D/spi: tx 4B')).toBe('var(--log-debug)');
+    expect(detectLogPrefixColor('D (99) i2c: ack')).toBe('var(--log-debug)');
+    expect(detectLogPrefixColor('[D] tick')).toBe('var(--log-debug)');
+    expect(detectLogPrefixColor('[DBG] val=7')).toBe('var(--log-debug)');
+    expect(detectLogPrefixColor('[DEBUG] dump')).toBe('var(--log-debug)');
+    expect(detectLogPrefixColor('DBG: step 1')).toBe('var(--log-debug)');
+
+    // Trace / Verbose (5th distinct verified theme var)
+    expect(detectLogPrefixColor('V/hal: enter')).toBe('var(--accent-cyan)');
+    expect(detectLogPrefixColor('T/sched: switch')).toBe('var(--accent-cyan)');
+    expect(detectLogPrefixColor('[TRACE] irq')).toBe('var(--accent-cyan)');
+    expect(detectLogPrefixColor('[VERBOSE] detail')).toBe('var(--accent-cyan)');
+
+    // Leading timestamp still detected, plain words do not false-match
+    expect(detectLogPrefixColor('[00:01:02.345] E/sensor: fail')).toBe('var(--log-error)');
+    expect(detectLogPrefixColor('Enable motor driver')).toBeNull();
+    expect(detectLogPrefixColor('hello world')).toBeNull();
+    expect(detectLogPrefixColor('')).toBeNull();
+  });
+
+  it('gives explicit ANSI sequences precedence over prefix fallback', () => {
+    const coloredErrorPrefix = '\x1b[32mE/main: actually green\x1b[0m';
+    expect(hasAnsiCodes(coloredErrorPrefix)).toBe(true);
+    const spans = parseAnsi(coloredErrorPrefix);
+    expect(spans[0].fg).toContain('--ansi-green');
+    // Caller checks !hasAnsiCodes(line.text) before applying detectLogPrefixColor
+    const fallbackTint = hasAnsiCodes(coloredErrorPrefix)
+      ? null
+      : detectLogPrefixColor(coloredErrorPrefix);
+    expect(fallbackTint).toBeNull();
   });
 });

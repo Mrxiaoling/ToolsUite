@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { hasStreamListeners, publishStreamData } from '@/core/stream-bus';
 import { stripAnsi } from '../utils/ansi';
 import type {
   ChannelBuffer,
@@ -328,6 +329,17 @@ export const useRttSessionStore = create<RttSessionStore>((set, get) => ({
             if (chunk.bytes && chunk.bytes.length > 0) {
               const prevHex = nextHex[ch] ?? createEmptyHexBuffer();
               nextHex[ch] = appendRawBytes(prevHex, chunk.bytes);
+            }
+
+            if (hasStreamListeners()) {
+              publishStreamData({
+                sourceType: 'rtt',
+                sessionId,
+                channel: ch,
+                timestampMs: chunk.timestamp_ms,
+                bytes: new Uint8Array(chunk.bytes),
+                text: chunk.text,
+              });
             }
 
             if (!nextUpChannels.some((c) => c.number === ch)) {

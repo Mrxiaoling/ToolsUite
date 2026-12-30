@@ -4,6 +4,7 @@ import {
   Cable,
   Calculator,
   FileCode2,
+  LineChart,
   type LucideIcon,
 } from 'lucide-react';
 import type { I18nKey } from '@/core/i18n';
@@ -12,6 +13,7 @@ export type ToolId =
   | 'rtt-viewer'
   | 'bin-toolkit'
   | 'serial-monitor'
+  | 'waveform-plotter'
   | 'crc-calculator'
   | 'bitfield-inspector';
 
@@ -58,9 +60,21 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     shortNameKey: 'shell.tools.serialMonitor.shortName',
     descriptionKey: 'shell.tools.serialMonitor.description',
     icon: Cable,
-    status: 'comingSoon',
+    status: 'active',
     allowMultiple: true,
     accentColor: '#10b981',
+    badgeText: 'v1',
+  },
+  {
+    id: 'waveform-plotter',
+    nameKey: 'shell.tools.waveformPlotter.name',
+    shortNameKey: 'shell.tools.waveformPlotter.shortName',
+    descriptionKey: 'shell.tools.waveformPlotter.description',
+    icon: LineChart,
+    status: 'active',
+    allowMultiple: true,
+    accentColor: '#f59e0b',
+    badgeText: 'v1',
   },
   {
     id: 'crc-calculator',
