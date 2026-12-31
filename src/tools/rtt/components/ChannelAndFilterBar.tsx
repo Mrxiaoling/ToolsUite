@@ -5,6 +5,7 @@ import {
   Clock,
   Filter,
   Highlighter,
+  Languages,
   Palette,
   Pause,
   Play,
@@ -14,10 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { useT } from '@/core/i18n';
+import { RTT_ENCODINGS } from '../utils/encoding';
 import type {
   ChannelBuffer,
   LogLevelFilter,
   RttChannelInfo,
+  RttEncoding,
   TimestampMode,
   ViewMode,
 } from '../types';
@@ -27,6 +30,7 @@ export interface ChannelAndFilterBarProps {
   channelBuffers: Record<number, ChannelBuffer>;
   activeChannel: number;
   viewMode: ViewMode;
+  encoding: RttEncoding;
   searchQuery: string;
   isRegex: boolean;
   caseSensitive: boolean;
@@ -40,6 +44,7 @@ export interface ChannelAndFilterBarProps {
   activeMatchIdx: number;
   onSelectChannel: (channel: number) => void;
   onChangeViewMode: (mode: ViewMode) => void;
+  onChangeEncoding: (encoding: RttEncoding) => void;
   onChangeSearch: (query: string) => void;
   onToggleRegex: () => void;
   onToggleCase: () => void;
@@ -60,6 +65,7 @@ export const ChannelAndFilterBar: React.FC<ChannelAndFilterBarProps> = ({
   channelBuffers,
   activeChannel,
   viewMode,
+  encoding,
   searchQuery,
   isRegex,
   caseSensitive,
@@ -73,6 +79,7 @@ export const ChannelAndFilterBar: React.FC<ChannelAndFilterBarProps> = ({
   activeMatchIdx,
   onSelectChannel,
   onChangeViewMode,
+  onChangeEncoding,
   onChangeSearch,
   onToggleRegex,
   onToggleCase,
@@ -215,6 +222,36 @@ export const ChannelAndFilterBar: React.FC<ChannelAndFilterBarProps> = ({
             {t('rtt.view.hex')}
           </button>
         </div>
+
+        {/* Text display encoding selector */}
+        <label
+          className="flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[11px]"
+          title={t('rtt.encoding.tooltip')}
+          style={{
+            backgroundColor: 'var(--bg-input)',
+            borderColor: 'var(--border-default)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <Languages size={12} style={{ color: 'var(--text-muted)' }} />
+          <select
+            aria-label={t('rtt.encoding.label')}
+            value={encoding}
+            onChange={(e) => onChangeEncoding(e.target.value as RttEncoding)}
+            className="h-full cursor-pointer bg-transparent text-[11px] outline-none"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {RTT_ENCODINGS.map((enc) => (
+              <option
+                key={enc.id}
+                value={enc.id}
+                style={{ backgroundColor: 'var(--bg-panel)', color: 'var(--text-primary)' }}
+              >
+                {enc.label}
+              </option>
+            ))}
+          </select>
+        </label>
 
         {/* Timestamp mode cycle */}
         <button

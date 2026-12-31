@@ -1,14 +1,22 @@
 import { create } from 'zustand';
 import { hasStreamListeners, publishStreamData } from '@/core/stream-bus';
 import { stripAnsi } from '../utils/ansi';
+import {
+  decodeRttChunkText,
+  loadStoredRttEncoding,
+  resetRttDecoders,
+  storeRttEncoding,
+} from '../utils/encoding';
 import type {
   ChannelBuffer,
   LogLine,
   RawHexBuffer,
+  RawHexSegment,
   RecordingConfig,
   RecordingStatus,
   RttConnectionStatus,
   RttDataChunk,
+  RttEncoding,
   RttSessionState,
   RttStreamEvent,
   RttTransportConfig,
@@ -67,6 +75,7 @@ export function createEmptyHexBuffer(): RawHexBuffer {
     bytes: new Uint8Array(0),
     baseOffset: 0,
     totalBytes: 0,
+    segments: [],
   };
 }
 
@@ -83,6 +92,7 @@ function createDefaultSession(
     upChannels: [{ number: 0, name: 'Terminal', buffer_size: null }],
     downChannels: [{ number: 0, name: 'Terminal', buffer_size: null }],
     controlBlockAddr: null,
+    encoding: loadStoredRttEncoding(),
     activeChannel: 0,
     channelBuffers: {
       0: createEmptyChannelBuffer(),
@@ -116,13 +126,13 @@ export function formatTargetLabel(config: RttTransportConfig): string {
 function appendChunkToBuffer(
   existing: ChannelBuffer,
   chunk: RttDataChunk,
+  text: string,
   isActiveChannel: boolean
 ): ChannelBuffer {
   let partial = existing.partialLine;
   let nextLineId = existing.nextLineId;
   const newLines: LogLine[] = [];
 
-  const text = chunk.text;
   if (text.length > 0) {
     // Normalize \r\n -> \n and standalone \r -> \n? Keep splitting carefully on \r\n or \n
     let start = 0;
@@ -192,41 +202,102 @@ function appendChunkToBuffer(
   };
 }
 
-function appendRawBytes(existing: RawHexBuffer, incoming: number[]): RawHexBuffer {
+function trimSegments(
+  segments: RawHexSegment[],
+  baseOffset: number,
+  fallbackTimestamp: number
+): RawHexSegment[] {
+  let anchor: RawHexSegment | undefined;
+  for (const seg of segments) {
+    if (seg.offset <= baseOffset) anchor = seg;
+    else break;
+  }
+  const kept = segments.filter((s) => s.offset > baseOffset);
+  if (anchor) {
+    return [{ offset: baseOffset, timestamp_ms: anchor.timestamp_ms }, ...kept];
+  }
+  if (kept.length > 0) {
+    return [{ offset: baseOffset, timestamp_ms: kept[0].timestamp_ms }, ...kept];
+  }
+  return [{ offset: baseOffset, timestamp_ms: fallbackTimestamp }];
+}
+
+function appendRawBytes(
+  existing: RawHexBuffer,
+  incoming: number[],
+  timestampMs: number
+): RawHexBuffer {
   if (!incoming || incoming.length === 0) return existing;
+  const incomingStart = existing.totalBytes;
   const totalBytes = existing.totalBytes + incoming.length;
   const combinedLen = existing.bytes.length + incoming.length;
 
+  let bytes: Uint8Array;
+  let baseOffset: number;
+
   if (combinedLen <= MAX_HEX_BYTES_PER_CHANNEL) {
-    const next = new Uint8Array(combinedLen);
-    next.set(existing.bytes, 0);
-    next.set(incoming, existing.bytes.length);
-    return {
-      bytes: next,
-      baseOffset: existing.baseOffset,
-      totalBytes,
-    };
-  }
-
-  if (incoming.length >= MAX_HEX_BYTES_PER_CHANNEL) {
+    bytes = new Uint8Array(combinedLen);
+    bytes.set(existing.bytes, 0);
+    bytes.set(incoming, existing.bytes.length);
+    baseOffset = existing.baseOffset;
+  } else if (incoming.length >= MAX_HEX_BYTES_PER_CHANNEL) {
     const startIdx = incoming.length - MAX_HEX_BYTES_PER_CHANNEL;
-    const next = new Uint8Array(incoming.slice(startIdx));
-    return {
-      bytes: next,
-      baseOffset: totalBytes - MAX_HEX_BYTES_PER_CHANNEL,
-      totalBytes,
-    };
+    bytes = new Uint8Array(incoming.slice(startIdx));
+    baseOffset = totalBytes - MAX_HEX_BYTES_PER_CHANNEL;
+  } else {
+    const drop = combinedLen - MAX_HEX_BYTES_PER_CHANNEL;
+    bytes = new Uint8Array(MAX_HEX_BYTES_PER_CHANNEL);
+    bytes.set(existing.bytes.subarray(drop), 0);
+    bytes.set(incoming, existing.bytes.length - drop);
+    baseOffset = existing.baseOffset + drop;
   }
 
-  const drop = combinedLen - MAX_HEX_BYTES_PER_CHANNEL;
-  const next = new Uint8Array(MAX_HEX_BYTES_PER_CHANNEL);
-  next.set(existing.bytes.subarray(drop), 0);
-  next.set(incoming, existing.bytes.length - drop);
-  return {
-    bytes: next,
-    baseOffset: existing.baseOffset + drop,
-    totalBytes,
-  };
+  const segments = trimSegments(existing.segments, baseOffset, timestampMs);
+  if (segments.length > 0 && segments[segments.length - 1].offset === incomingStart) {
+    segments.pop();
+  }
+  segments.push({ offset: incomingStart, timestamp_ms: timestampMs });
+
+  return { bytes, baseOffset, totalBytes, segments };
+}
+
+/**
+ * Re-decode the buffered raw bytes of one channel with `encoding`, preserving
+ * per-chunk timestamps so switching encoding mid-session fixes what is on screen.
+ */
+function rebuildBufferFromRaw(
+  sessionId: string,
+  channel: number,
+  raw: RawHexBuffer,
+  encoding: RttEncoding,
+  isActiveChannel: boolean
+): ChannelBuffer {
+  let buffer = createEmptyChannelBuffer();
+  if (raw.bytes.length === 0) return buffer;
+
+  const rawEnd = raw.baseOffset + raw.bytes.length;
+  const segments: RawHexSegment[] =
+    raw.segments.length > 0
+      ? raw.segments
+      : [{ offset: raw.baseOffset, timestamp_ms: Date.now() }];
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const startAbs = Math.max(seg.offset, raw.baseOffset);
+    const nextOffset = i + 1 < segments.length ? segments[i + 1].offset : rawEnd;
+    const endAbs = Math.min(Math.max(nextOffset, startAbs), rawEnd);
+    if (endAbs <= startAbs) continue;
+
+    const slice = raw.bytes.subarray(startAbs - raw.baseOffset, endAbs - raw.baseOffset);
+    const text = decodeRttChunkText(sessionId, channel, encoding, slice, '');
+    buffer = appendChunkToBuffer(
+      buffer,
+      { channel, timestamp_ms: seg.timestamp_ms, text, bytes: [] },
+      text,
+      isActiveChannel
+    );
+  }
+  return buffer;
 }
 
 export interface RttSessionStore {
@@ -234,6 +305,7 @@ export interface RttSessionStore {
   ensureSession: (sessionId: string, config?: RttTransportConfig) => RttSessionState;
   handleStreamEvent: (sessionId: string, event: RttStreamEvent) => void;
   setActiveChannel: (sessionId: string, channel: number) => void;
+  setEncoding: (sessionId: string, encoding: RttEncoding) => void;
   clearChannel: (sessionId: string, channel: number) => void;
   addCommandHistory: (sessionId: string, command: string) => void;
   updateConfig: (sessionId: string, config: RttTransportConfig) => void;
@@ -289,6 +361,7 @@ export const useRttSessionStore = create<RttSessionStore>((set, get) => ({
             ? current.activeChannel
             : upChannels[0].number;
 
+          resetRttDecoders(sessionId);
           return {
             sessions: {
               ...state.sessions,
@@ -319,16 +392,28 @@ export const useRttSessionStore = create<RttSessionStore>((set, get) => ({
 
           for (const chunk of chunks) {
             const ch = chunk.channel;
+            const decodedText =
+              current.encoding !== 'utf-8' && chunk.bytes && chunk.bytes.length > 0
+                ? decodeRttChunkText(
+                    sessionId,
+                    ch,
+                    current.encoding,
+                    chunk.bytes,
+                    chunk.text
+                  )
+                : chunk.text;
+
             const prevBuf = nextBuffers[ch] ?? createEmptyChannelBuffer();
             nextBuffers[ch] = appendChunkToBuffer(
               prevBuf,
               chunk,
+              decodedText,
               ch === current.activeChannel
             );
 
             if (chunk.bytes && chunk.bytes.length > 0) {
               const prevHex = nextHex[ch] ?? createEmptyHexBuffer();
-              nextHex[ch] = appendRawBytes(prevHex, chunk.bytes);
+              nextHex[ch] = appendRawBytes(prevHex, chunk.bytes, chunk.timestamp_ms);
             }
 
             if (hasStreamListeners()) {
@@ -338,7 +423,7 @@ export const useRttSessionStore = create<RttSessionStore>((set, get) => ({
                 channel: ch,
                 timestampMs: chunk.timestamp_ms,
                 bytes: new Uint8Array(chunk.bytes),
-                text: chunk.text,
+                text: decodedText,
               });
             }
 
@@ -454,7 +539,42 @@ export const useRttSessionStore = create<RttSessionStore>((set, get) => ({
     });
   },
 
+  setEncoding: (sessionId, encoding) => {
+    storeRttEncoding(encoding);
+    set((state) => {
+      const current = state.sessions[sessionId];
+      if (!current || current.encoding === encoding) return state;
+
+      resetRttDecoders(sessionId);
+      const channelBuffers: Record<number, ChannelBuffer> = { ...current.channelBuffers };
+      for (const key of Object.keys(current.rawHexChunks)) {
+        const ch = Number(key);
+        const raw = current.rawHexChunks[ch];
+        if (!raw) continue;
+        channelBuffers[ch] = rebuildBufferFromRaw(
+          sessionId,
+          ch,
+          raw,
+          encoding,
+          ch === current.activeChannel
+        );
+      }
+
+      return {
+        sessions: {
+          ...state.sessions,
+          [sessionId]: {
+            ...current,
+            encoding,
+            channelBuffers,
+          },
+        },
+      };
+    });
+  },
+
   clearChannel: (sessionId, channel) => {
+    resetRttDecoders(sessionId, channel);
     set((state) => {
       const current = state.sessions[sessionId];
       if (!current) return state;
@@ -580,6 +700,7 @@ export const useRttSessionStore = create<RttSessionStore>((set, get) => ({
   },
 
   removeSession: (sessionId) => {
+    resetRttDecoders(sessionId);
     set((state) => {
       if (!(sessionId in state.sessions)) return state;
       const next = { ...state.sessions };

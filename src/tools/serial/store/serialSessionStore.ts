@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { hasStreamListeners, publishStreamData } from '@/core/stream-bus';
+import type { RttEncoding } from '@/tools/rtt/types';
+import { loadStoredRttEncoding, storeRttEncoding } from '@/tools/rtt/utils/encoding';
 import type {
   FileSendProgress,
   FrameParserConfig,
@@ -18,6 +20,7 @@ import type {
 export const MAX_FRAMES = 50_000;
 export const MAX_HISTORY = 100;
 export const MAX_SCRIPT_LOGS = 500;
+export const SERIAL_ENCODING_STORAGE_KEY = 'toolsuite.serial.encoding';
 
 let nextScriptLogId = 1;
 
@@ -114,6 +117,7 @@ function createDefaultSession(
     isServer: cfg.kind === 'tcp_server',
     config: cfg,
     parserConfig: createDefaultFrameParserConfig(),
+    encoding: loadStoredRttEncoding(SERIAL_ENCODING_STORAGE_KEY),
     dtr: cfg.kind === 'uart' ? cfg.dtr : false,
     rts: cfg.kind === 'uart' ? cfg.rts : false,
     clients: [],
@@ -143,6 +147,7 @@ export interface SerialSessionStore {
   setSelectedFrame: (sessionId: string, seq: number | null) => void;
   updateConfig: (sessionId: string, config: SerialTransportConfig) => void;
   updateParserConfig: (sessionId: string, parserConfig: FrameParserConfig) => void;
+  setEncoding: (sessionId: string, encoding: RttEncoding) => void;
   updateRecordingConfig: (sessionId: string, config: SerialRecordingConfig) => void;
   setSignalsLocal: (sessionId: string, dtr: boolean, rts: boolean) => void;
   setRecordingStatus: (sessionId: string, status: SerialRecordingStatus) => void;
@@ -459,6 +464,23 @@ export const useSerialSessionStore = create<SerialSessionStore>((set, get) => ({
           [sessionId]: {
             ...current,
             parserConfig,
+          },
+        },
+      };
+    });
+  },
+
+  setEncoding: (sessionId, encoding) => {
+    storeRttEncoding(encoding, SERIAL_ENCODING_STORAGE_KEY);
+    set((state) => {
+      const current = state.sessions[sessionId] ?? createDefaultSession(sessionId);
+      if (current.encoding === encoding) return state;
+      return {
+        sessions: {
+          ...state.sessions,
+          [sessionId]: {
+            ...current,
+            encoding,
           },
         },
       };

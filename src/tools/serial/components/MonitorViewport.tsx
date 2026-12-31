@@ -1,7 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowDown,
+  Check,
+  Clock,
+  Copy,
+  Languages,
   Pause,
   Play,
   Search,
@@ -9,12 +13,15 @@ import {
   X,
 } from 'lucide-react';
 import { useT } from '@/core/i18n';
+import type { RttEncoding } from '@/tools/rtt/types';
+import { RTT_ENCODINGS } from '@/tools/rtt/utils/encoding';
 import {
   formatAbsTimestamp,
   formatBytes,
   formatBytesPerSec,
 } from '@/tools/rtt/utils/format';
 import type {
+  PlainTimestampMode,
   SerialConnectionStatus,
   SerialDirectionFilter,
   SerialFrame,
@@ -22,6 +29,7 @@ import type {
   SerialViewMode,
 } from '../types';
 import { bytesToAscii, bytesToHex } from '../utils/checksum';
+import { buildPlainTerminalData, shouldStampPlainFrame } from '../utils/plainTerminal';
 
 export interface MonitorViewportProps {
   status: SerialConnectionStatus;
@@ -30,10 +38,12 @@ export interface MonitorViewportProps {
   evictedFrames: number;
   selectedFrameSeq: number | null;
   viewMode: SerialViewMode;
+  encoding: RttEncoding;
   directionFilter: SerialDirectionFilter;
   searchQuery: string;
   stats: SerialStats;
   onChangeViewMode: (mode: SerialViewMode) => void;
+  onChangeEncoding: (encoding: RttEncoding) => void;
   onChangeDirectionFilter: (dir: SerialDirectionFilter) => void;
   onChangeSearch: (q: string) => void;
   onSelectFrame: (seq: number) => void;
@@ -47,10 +57,12 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
   evictedFrames,
   selectedFrameSeq,
   viewMode,
+  encoding,
   directionFilter,
   searchQuery,
   stats,
   onChangeViewMode,
+  onChangeEncoding,
   onChangeDirectionFilter,
   onChangeSearch,
   onSelectFrame,
@@ -60,15 +72,76 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [paused, setPaused] = useState(false);
   const [unseenCount, setUnseenCount] = useState(0);
+  const [plainFormat, setPlainFormat] = useState<'text' | 'hex'>('text');
+  const [plainTimestampMode, setPlainTimestampMode] = useState<PlainTimestampMode>('off');
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevLenRef = useRef(frames.length);
 
   const isLive = status === 'connected' || status === 'listening';
+
+  /**
+   * Plain terminal data: one decoded HEX/text segment per frame (rendered as a
+   * row so the timestamp sits in its own column). `copyText` contains only the
+   * actual serial data, without the tool-added timestamp/direction columns.
+   */
+  const plainData = useMemo(
+    () =>
+      viewMode === 'plain'
+        ? buildPlainTerminalData(frames, plainFormat, encoding)
+        : { rows: [] as string[], copyText: '' },
+    [frames, viewMode, plainFormat, encoding]
+  );
+
+  const plainStampVisible = (frame: SerialFrame): boolean =>
+    shouldStampPlainFrame(plainTimestampMode, frame.direction);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyPlain = async () => {
+    const text = plainData.copyText;
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopied(true);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), 1500);
+    }
+  };
 
   const rowVirtualizer = useVirtualizer({
     count: frames.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => (viewMode === 'frames' ? 28 : 22),
     overscan: 16,
+    initialRect: { width: 800, height: 600 },
   });
 
   // Track unseen frames when paused and auto-scroll when active
@@ -90,7 +163,7 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
     if (frames.length > 0) {
       rowVirtualizer.scrollToIndex(frames.length - 1, { align: 'end' });
     }
-  }, [frames.length, paused, rowVirtualizer]);
+  }, [frames.length, paused, rowVirtualizer, viewMode]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (e.deltaY < 0 && !paused) {
@@ -136,7 +209,7 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
           className="flex overflow-hidden rounded border"
           style={{ borderColor: 'var(--border-default)' }}
         >
-          {(['frames', 'stream'] as SerialViewMode[]).map((mode) => {
+          {(['frames', 'stream', 'plain'] as SerialViewMode[]).map((mode) => {
             const active = viewMode === mode;
             return (
               <button
@@ -161,6 +234,155 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
             );
           })}
         </div>
+
+        {/* Plain terminal display controls: HEX/text + encoding + copy */}
+        {viewMode === 'plain' && (
+          <>
+            <div
+              className="flex overflow-hidden rounded border"
+              style={{ borderColor: 'var(--border-default)' }}
+            >
+              {(['text', 'hex'] as const).map((fmt) => {
+                const active = plainFormat === fmt;
+                return (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setPlainFormat(fmt)}
+                    className="px-2 py-0.5 text-[11px] font-medium transition-colors"
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--accent-primary-soft)',
+                            color: 'var(--accent-primary)',
+                          }
+                        : {
+                            backgroundColor: 'var(--bg-input)',
+                            color: 'var(--text-secondary)',
+                          }
+                    }
+                  >
+                    {fmt === 'text' ? t('serial.plain.text') : t('serial.plain.hex')}
+                  </button>
+                );
+              })}
+            </div>
+
+            {plainFormat === 'text' && (
+              <label
+                className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px]"
+                title={t('serial.plain.encodingTooltip')}
+                style={{
+                  backgroundColor: 'var(--bg-input)',
+                  borderColor: 'var(--border-default)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <Languages size={11} style={{ color: 'var(--text-muted)' }} />
+                <select
+                  aria-label={t('serial.plain.encodingLabel')}
+                  value={encoding}
+                  onChange={(e) => onChangeEncoding(e.target.value as RttEncoding)}
+                  className="h-full cursor-pointer bg-transparent text-[11px] outline-none"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {RTT_ENCODINGS.map((enc) => (
+                    <option
+                      key={enc.id}
+                      value={enc.id}
+                      style={{
+                        backgroundColor: 'var(--bg-panel)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      {enc.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label
+              className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px]"
+              title={t('serial.plain.timestampTooltip')}
+              style={{
+                backgroundColor: 'var(--bg-input)',
+                borderColor:
+                  plainTimestampMode === 'off'
+                    ? 'var(--border-default)'
+                    : 'var(--accent-primary-border)',
+                color:
+                  plainTimestampMode === 'off'
+                    ? 'var(--text-secondary)'
+                    : 'var(--accent-primary)',
+              }}
+            >
+              <Clock size={11} />
+              <select
+                aria-label={t('serial.plain.timestampLabel')}
+                value={plainTimestampMode}
+                onChange={(e) =>
+                  setPlainTimestampMode(e.target.value as PlainTimestampMode)
+                }
+                className="h-full cursor-pointer bg-transparent text-[11px] outline-none"
+                style={{ color: 'inherit' }}
+              >
+                <option
+                  value="off"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {t('serial.plain.timestampOff')}
+                </option>
+                <option
+                  value="all"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {t('serial.plain.timestampAll')}
+                </option>
+                <option
+                  value="rx"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {t('serial.plain.timestampRx')}
+                </option>
+                <option
+                  value="tx"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {t('serial.plain.timestampTx')}
+                </option>
+              </select>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyPlain()}
+              disabled={frames.length === 0}
+              title={t('serial.plain.copyAll')}
+              className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] transition-colors hover:brightness-110 disabled:opacity-40"
+              style={{
+                backgroundColor: copied ? 'var(--status-connected-bg)' : 'var(--bg-input)',
+                borderColor: copied ? 'var(--status-connected)' : 'var(--border-default)',
+                color: copied ? 'var(--status-connected)' : 'var(--text-secondary)',
+              }}
+            >
+              {copied ? <Check size={11} /> : <Copy size={11} />}
+              <span>{copied ? t('serial.plain.copied') : t('serial.plain.copy')}</span>
+            </button>
+          </>
+        )}
 
         {/* Direction filter */}
         <div
@@ -346,6 +568,7 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
             ref={scrollRef}
             onWheel={handleWheel}
             onScroll={handleScroll}
+            data-testid={viewMode === 'plain' ? 'serial-plain-output' : undefined}
             className="h-full w-full overflow-auto"
           >
             <div
@@ -457,7 +680,7 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
                             (frame.client_id ? `[${frame.client_id}]` : '')}
                         </span>
                       </div>
-                    ) : (
+                    ) : viewMode === 'stream' ? (
                       <div className="flex min-h-[22px] items-baseline gap-2 px-2.5 py-0.5 hover:bg-[var(--bg-hover)]">
                         <span
                           className="shrink-0 text-[10px]"
@@ -476,6 +699,33 @@ export const MonitorViewport: React.FC<MonitorViewportProps> = ({
                           style={{ color: 'var(--text-primary)' }}
                         >
                           {frame.text || hexStr}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex min-h-[22px] items-start gap-2 px-2.5 py-0.5 hover:bg-[var(--bg-hover)]">
+                        {plainTimestampMode !== 'off' && (
+                          <span
+                            data-testid="serial-plain-timestamp"
+                            className="font-mono-tabular w-[88px] shrink-0 text-[10px] whitespace-nowrap"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {plainStampVisible(frame) ? formatAbsTimestamp(frame.timestamp_ms) : ''}
+                          </span>
+                        )}
+                        {plainTimestampMode !== 'off' && (
+                          <span
+                            className="w-7 shrink-0 text-[10px] font-semibold uppercase"
+                            style={{ color: dirColor }}
+                          >
+                            {frame.direction}
+                          </span>
+                        )}
+                        <span
+                          data-testid="serial-plain-data"
+                          className="font-mono min-w-0 flex-1 text-[12px] leading-5 break-all whitespace-pre-wrap select-text"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          {plainData.rows[virtualRow.index] ?? ''}
                         </span>
                       </div>
                     )}

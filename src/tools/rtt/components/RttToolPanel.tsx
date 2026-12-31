@@ -50,6 +50,7 @@ export const RttToolPanel: React.FC<RttToolPanelProps> = ({
   const ensureSession = useRttSessionStore((s) => s.ensureSession);
   const handleStreamEvent = useRttSessionStore((s) => s.handleStreamEvent);
   const setActiveChannel = useRttSessionStore((s) => s.setActiveChannel);
+  const setEncoding = useRttSessionStore((s) => s.setEncoding);
   const clearChannel = useRttSessionStore((s) => s.clearChannel);
   const addCommandHistory = useRttSessionStore((s) => s.addCommandHistory);
   const updateConfig = useRttSessionStore((s) => s.updateConfig);
@@ -404,6 +405,7 @@ export const RttToolPanel: React.FC<RttToolPanelProps> = ({
         channelBuffers={session.channelBuffers}
         activeChannel={activeChannel}
         viewMode={viewMode}
+        encoding={session.encoding}
         searchQuery={searchQuery}
         isRegex={isRegex}
         caseSensitive={caseSensitive}
@@ -417,6 +419,7 @@ export const RttToolPanel: React.FC<RttToolPanelProps> = ({
         activeMatchIdx={activeMatchIdx}
         onSelectChannel={(ch) => setActiveChannel(sessionId, ch)}
         onChangeViewMode={setViewMode}
+        onChangeEncoding={(enc) => setEncoding(sessionId, enc)}
         onChangeSearch={setSearchQuery}
         onToggleRegex={() => setIsRegex((v) => !v)}
         onToggleCase={() => setCaseSensitive((v) => !v)}

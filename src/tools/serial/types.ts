@@ -1,3 +1,5 @@
+import type { RttEncoding } from '@/tools/rtt/types';
+
 export type SerialDataBits = 'five' | 'six' | 'seven' | 'eight';
 export type SerialParity = 'none' | 'odd' | 'even';
 export type SerialStopBits = 'one' | 'two';
@@ -436,7 +438,8 @@ export type SerialTxTaskKind =
   | null;
 
 export type SerialDrawerTab = 'quick' | 'inspector' | 'autoReply' | 'script' | 'modbus';
-export type SerialViewMode = 'frames' | 'stream';
+export type SerialViewMode = 'frames' | 'stream' | 'plain';
+export type PlainTimestampMode = 'off' | 'all' | 'rx' | 'tx';
 export type SerialDirectionFilter = 'ALL' | 'RX' | 'TX';
 
 export interface SerialSessionState {
@@ -446,6 +449,7 @@ export interface SerialSessionState {
   isServer: boolean;
   config: SerialTransportConfig;
   parserConfig: FrameParserConfig;
+  encoding: RttEncoding;
   dtr: boolean;
   rts: boolean;
   clients: TcpPeerInfo[];

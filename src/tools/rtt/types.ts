@@ -1,5 +1,14 @@
 export type WireProtocol = 'swd' | 'jtag';
 
+export type RttEncoding =
+  | 'utf-8'
+  | 'gbk'
+  | 'gb18030'
+  | 'big5'
+  | 'shift_jis'
+  | 'euc-kr'
+  | 'windows-1252';
+
 export type LogFileFormat = 'plain_log' | 'txt' | 'jsonl';
 
 export type RttConnectionStatus =
@@ -180,10 +189,17 @@ export interface ChannelBuffer {
   unreadActivity: number;
 }
 
+export interface RawHexSegment {
+  /** Absolute stream offset where this chunk starts. */
+  offset: number;
+  timestamp_ms: number;
+}
+
 export interface RawHexBuffer {
   bytes: Uint8Array;
   baseOffset: number;
   totalBytes: number;
+  segments: RawHexSegment[];
 }
 
 export interface SessionStats {
@@ -205,6 +221,7 @@ export interface RttSessionState {
   upChannels: RttChannelInfo[];
   downChannels: RttChannelInfo[];
   controlBlockAddr: number | null;
+  encoding: RttEncoding;
   activeChannel: number;
   channelBuffers: Record<number, ChannelBuffer>;
   rawHexChunks: Record<number, RawHexBuffer>;

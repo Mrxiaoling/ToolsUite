@@ -81,6 +81,7 @@ export const SerialToolPanel: React.FC<SerialToolPanelProps> = ({
   const setSelectedFrame = useSerialSessionStore((s) => s.setSelectedFrame);
   const updateConfig = useSerialSessionStore((s) => s.updateConfig);
   const updateParserConfig = useSerialSessionStore((s) => s.updateParserConfig);
+  const setEncoding = useSerialSessionStore((s) => s.setEncoding);
   const updateRecordingConfig = useSerialSessionStore((s) => s.updateRecordingConfig);
   const setSignalsLocal = useSerialSessionStore((s) => s.setSignalsLocal);
   const setRecordingStatus = useSerialSessionStore((s) => s.setRecordingStatus);
@@ -381,6 +382,16 @@ export const SerialToolPanel: React.FC<SerialToolPanelProps> = ({
     });
   }, [session?.frames, directionFilter, searchQuery]);
 
+  const handleAcquireTxTask = useCallback(
+    (kind: Exclude<SerialTxTaskKind, null>) => tryAcquireTxTask(sessionId, kind),
+    [sessionId, tryAcquireTxTask]
+  );
+
+  const handleReleaseTxTask = useCallback(
+    (kind?: SerialTxTaskKind) => releaseTxTask(sessionId, kind),
+    [releaseTxTask, sessionId]
+  );
+
   if (!session) return null;
 
   const isLive = session.status === 'connected' || session.status === 'listening';
@@ -546,16 +557,6 @@ export const SerialToolPanel: React.FC<SerialToolPanelProps> = ({
     }
   };
 
-  const handleAcquireTxTask = useCallback(
-    (kind: Exclude<SerialTxTaskKind, null>) => tryAcquireTxTask(sessionId, kind),
-    [sessionId, tryAcquireTxTask]
-  );
-
-  const handleReleaseTxTask = useCallback(
-    (kind?: SerialTxTaskKind) => releaseTxTask(sessionId, kind),
-    [releaseTxTask, sessionId]
-  );
-
   const handleRunScript = (code: string) => {
     if (!tryAcquireTxTask(sessionId, 'script')) {
       appendScriptLog(sessionId, 'warn', t('serial.mutex.stopFirst'));
@@ -694,10 +695,12 @@ export const SerialToolPanel: React.FC<SerialToolPanelProps> = ({
             evictedFrames={session.evictedFrames}
             selectedFrameSeq={session.selectedFrameSeq}
             viewMode={viewMode}
+            encoding={session.encoding}
             directionFilter={directionFilter}
             searchQuery={searchQuery}
             stats={session.stats}
             onChangeViewMode={setViewMode}
+            onChangeEncoding={(enc) => setEncoding(sessionId, enc)}
             onChangeDirectionFilter={setDirectionFilter}
             onChangeSearch={setSearchQuery}
             onSelectFrame={handleSelectFrame}

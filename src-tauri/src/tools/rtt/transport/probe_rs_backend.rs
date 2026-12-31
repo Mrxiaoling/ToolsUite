@@ -2,7 +2,9 @@ use std::time::{Duration, Instant};
 
 use probe_rs::config::families;
 use probe_rs::probe::list::Lister;
-use probe_rs::probe::{DebugProbeInfo, DebugProbeSelector, WireProtocol as ProbeWireProtocol};
+use probe_rs::probe::{
+    DebugProbeError, DebugProbeInfo, DebugProbeSelector, WireProtocol as ProbeWireProtocol,
+};
 use probe_rs::rtt::{Rtt, ScanRegion};
 use probe_rs::Permissions;
 use tokio::sync::{mpsc, oneshot};
@@ -153,6 +155,39 @@ pub async fn start_probe_rs_session(
     })
 }
 
+/// `probe-rs` uses `docsplay::Display`, which intentionally drops the `#[source]`
+/// detail (e.g. `USB Communication Error` hides the underlying OS/USB error).
+/// Walk the full error chain so the UI can show the real cause.
+fn format_error_chain(err: &dyn std::error::Error) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut source = err.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !parts.iter().any(|p| p.as_str() == text.as_str()) {
+            parts.push(text);
+        }
+        source = cause.source();
+    }
+    parts.join(": ")
+}
+
+/// Actionable hint appended to probe-open failures.
+fn probe_open_hint(err: &DebugProbeError) -> &'static str {
+    if !matches!(err, DebugProbeError::Usb(_)) {
+        return "";
+    }
+    if cfg!(windows) {
+        " (hint: probe-rs accesses J-Link through WinUSB on Windows and cannot use the SEGGER driver. \
+          Switch the J-Link's USB driver to WinUSB with J-Link Configurator, or install the generic \
+          WinUSB driver with Zadig. Also make sure no other J-Link tool (J-Link Commander, RTT Viewer, \
+          Ozone, Keil/IAR debug session) is holding the probe. Legacy/clone probes with PID 1366:0101 \
+          may still not work natively; in that case run JLinkRTTLogger or J-Link GDB Server and use the \
+          TCP transport instead.)"
+    } else {
+        " (hint: check that the probe is not busy in another process and that your user has permission to access it.)"
+    }
+}
+
 fn open_probe(selector_str: Option<&str>) -> Result<probe_rs::probe::Probe, AppError> {
     let lister = Lister::new();
     match selector_str.map(str::trim).filter(|s| !s.is_empty()) {
@@ -160,9 +195,13 @@ fn open_probe(selector_str: Option<&str>) -> Result<probe_rs::probe::Probe, AppE
             let selector: DebugProbeSelector = raw
                 .parse()
                 .map_err(|e| AppError::InvalidConfig(format!("Invalid probe selector '{raw}': {e}")))?;
-            lister
-                .open(selector)
-                .map_err(|e| AppError::Probe(format!("Failed to open probe '{raw}': {e}")))
+            lister.open(selector).map_err(|e| {
+                AppError::Probe(format!(
+                    "Failed to open probe '{raw}': {}{}",
+                    format_error_chain(&e),
+                    probe_open_hint(&e)
+                ))
+            })
         }
         None => {
             let probes = lister.list_all();
@@ -170,9 +209,13 @@ fn open_probe(selector_str: Option<&str>) -> Result<probe_rs::probe::Probe, AppE
                 .into_iter()
                 .next()
                 .ok_or_else(|| AppError::Probe("No debug probe detected".to_string()))?;
-            first
-                .open()
-                .map_err(|e| AppError::Probe(format!("Failed to open probe: {e}")))
+            first.open().map_err(|e| {
+                AppError::Probe(format!(
+                    "Failed to open probe: {}{}",
+                    format_error_chain(&e),
+                    probe_open_hint(&e)
+                ))
+            })
         }
     }
 }
@@ -214,8 +257,9 @@ fn run_probe_thread(
             Ok(s) => s,
             Err(e) => {
                 let _ = init_tx.send(Err(AppError::Probe(format!(
-                    "Failed to attach under reset to '{}': {e}",
-                    params.chip
+                    "Failed to attach under reset to '{}': {}",
+                    params.chip,
+                    format_error_chain(&e)
                 ))));
                 return;
             }
@@ -225,8 +269,9 @@ fn run_probe_thread(
             Ok(s) => s,
             Err(e) => {
                 let _ = init_tx.send(Err(AppError::Probe(format!(
-                    "Failed to attach to '{}': {e}",
-                    params.chip
+                    "Failed to attach to '{}': {}",
+                    params.chip,
+                    format_error_chain(&e)
                 ))));
                 return;
             }
