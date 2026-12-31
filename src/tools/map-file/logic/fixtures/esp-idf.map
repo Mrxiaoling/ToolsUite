@@ -1,0 +1,10 @@
+ESP-IDF linker map
+Memory Configuration
+FLASH            0x42000000         0x00400000
+DRAM             0x3fc00000         0x00020000
+
+Linker script and memory map
+.flash.text      0x42000000         0x00000080 build/app.o
+.flash.rodata    0x42000080         0x00000020 build/app.o
+.dram0.data      0x3fc00000         0x00000010 build/app.o
+.dram0.bss       0x3fc00010         0x00000030 build/app.o

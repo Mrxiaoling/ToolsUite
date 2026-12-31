@@ -1,0 +1,17 @@
+Memory Configuration
+Name             Origin             Length
+FLASH            0x08000000         0x00100000
+RAM              0x20000000         0x00020000
+
+Linker script and memory map
+.text            0x08000000         0x00000030
+ .text.main      0x08000000         0x00000010 build/main.o
+ .text.DataLog   0x08000010         0x00000020 build/log.o
+.data            0x20000000         0x00000010 load address 0x08000030
+ .data.counter   0x20000000         0x00000010 build/main.o
+.debug_info      0x00000000         0x00002000
+ .debug_info     0x00000031         0x00001000 build/main.o
+.ARM.attributes  0x00000000         0x00000060
+ .ARM.attributes 0x00000031         0x0000002f build/main.o
+.comment         0x00000031         0x00000044
+ .comment        0x00000031         0x00000044 build/main.o

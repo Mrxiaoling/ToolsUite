@@ -1,0 +1,26 @@
+Component: ARM Compiler 5.06 update 7 (build 960) Tool: armlink
+
+==============================================================================
+
+Image Symbol Table
+
+    Global Symbols
+
+    Symbol Name                              Value     Ov Type        Size  Object(Section)
+
+    main                                      0x08000189   Thumb Code     8  main.o(i.main)
+
+Memory Map of the image
+
+  Image Entry point : 0x08000189
+
+  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x00000200, Max: 0x00100000, ABSOLUTE)
+    Execution Region ER_IROM1 (Exec base: 0x08000000, Load base: 0x08000000, Size: 0x000001f0, Max: 0x00100000, ABSOLUTE)
+
+    Exec Addr    Load Addr    Size         Type   Attr      Idx    E Section Name        Object
+
+    0x08000000   0x08000000   0x00000188   Data   RO            3    .isr_vector         startup.o
+    0x08000188   0x08000188   0x00000008   Code   RO         1000    i.main              main.o
+    0x08000190   0x08000190   0x00000004   Code   RO         1001    .text.OUTLINED_FUNCTION_12  main.o
+    0x08000194   COMPRESSED   0x00000020   Code   RO         1002    i.foo               foo.o
+    0x080001b4   0x080001b4   0x00000010   Data   RO         1003    .constdata          main.o

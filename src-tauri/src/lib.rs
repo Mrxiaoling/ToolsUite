@@ -34,6 +34,20 @@ use crate::tools::serial::commands::{
     serial_update_parser, waveform_export_csv, waveform_export_png,
 };
 use crate::tools::serial::session::SerialSessionManager;
+use crate::tools::unite::file_io::{tu_read_text_file, tu_write_text_file};
+use crate::tools::unite::hex_convert::tu_convert_hex_value;
+use crate::tools::unite::ip_port::{
+    tu_inspect_local_ports, tu_kill_process, tu_lookup_ip_address, tu_scan_ip_range,
+    tu_scan_tcp_ports,
+};
+use crate::tools::unite::loopback_test::{
+    shutdown_loopback, tu_loopback_disconnect, tu_loopback_is_connected, tu_loopback_list_ports,
+    tu_loopback_read, tu_loopback_serial_open, tu_loopback_tcp_connect, tu_loopback_write,
+};
+use crate::tools::unite::ws_server::{
+    shutdown_ws_server, tu_ws_get_clients, tu_ws_is_running, tu_ws_send_message,
+    tu_ws_start_server, tu_ws_stop_server,
+};
 
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
@@ -131,6 +145,26 @@ pub fn run() {
             serial_modbus_transact,
             waveform_export_csv,
             waveform_export_png,
+            tu_convert_hex_value,
+            tu_inspect_local_ports,
+            tu_kill_process,
+            tu_scan_ip_range,
+            tu_scan_tcp_ports,
+            tu_lookup_ip_address,
+            tu_ws_start_server,
+            tu_ws_stop_server,
+            tu_ws_send_message,
+            tu_ws_get_clients,
+            tu_ws_is_running,
+            tu_loopback_list_ports,
+            tu_loopback_serial_open,
+            tu_loopback_tcp_connect,
+            tu_loopback_disconnect,
+            tu_loopback_write,
+            tu_loopback_read,
+            tu_loopback_is_connected,
+            tu_read_text_file,
+            tu_write_text_file,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -140,14 +174,20 @@ pub fn run() {
             event,
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
         ) {
-            if let Some(state) = app_handle.try_state::<AppState>() {
-                let rtt_manager = Arc::clone(&state.rtt_manager);
-                let serial_manager = Arc::clone(&state.serial_manager);
-                tauri::async_runtime::block_on(async move {
+            shutdown_loopback();
+            let managers = app_handle.try_state::<AppState>().map(|state| {
+                (
+                    Arc::clone(&state.rtt_manager),
+                    Arc::clone(&state.serial_manager),
+                )
+            });
+            tauri::async_runtime::block_on(async move {
+                shutdown_ws_server().await;
+                if let Some((rtt_manager, serial_manager)) = managers {
                     rtt_manager.disconnect_all().await;
                     serial_manager.disconnect_all().await;
-                });
-            }
+                }
+            });
         }
     });
 }

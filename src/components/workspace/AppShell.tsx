@@ -1,15 +1,19 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Cpu,
   Languages,
+  LayoutGrid,
   Moon,
   Play,
+  Search,
   Sun,
 } from 'lucide-react';
 import { useThemeStore } from '@/core/theme/useThemeStore';
 import { useI18nStore, useT } from '@/core/i18n';
-import { TOOL_REGISTRY, type ToolId } from '@/core/tool-registry';
+import { getPinnedTools, type ToolId } from '@/core/tool-registry';
+import { CommandPalette } from './CommandPalette';
 import { StatusBar } from './StatusBar';
+import { ToolsDrawer } from './ToolsDrawer';
 import { WorkspaceDock, type WorkspaceDockHandle } from './WorkspaceDock';
 
 export const AppShell: React.FC = () => {
@@ -19,16 +23,29 @@ export const AppShell: React.FC = () => {
   const toggleLocale = useI18nStore((s) => s.toggleLocale);
   const dockRef = useRef<WorkspaceDockHandle | null>(null);
 
-  const handleToolClick = (toolId: ToolId, isActive: boolean) => {
-    if (!isActive) {
-      return;
-    }
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const pinnedTools = getPinnedTools();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleOpenTool = (toolId: ToolId) => {
     dockRef.current?.openTool(toolId);
   };
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
-      {/* Main IDE Area: Activity Bar + Dockable Workspace */}
+      {/* Main IDE Area: Activity Bar + Optional ToolsDrawer + Dockable Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Activity Bar */}
         <aside
@@ -38,7 +55,7 @@ export const AppShell: React.FC = () => {
           {/* Brand Emblem */}
           <div
             title={t('shell.appName')}
-            className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg border"
+            className="mb-2.5 flex h-8 w-8 items-center justify-center rounded-lg border"
             style={{
               backgroundColor: 'var(--accent-primary-soft)',
               borderColor: 'var(--accent-primary-border)',
@@ -48,37 +65,52 @@ export const AppShell: React.FC = () => {
             <Cpu className="h-4.5 w-4.5" />
           </div>
 
+          {/* All Tools Drawer Toggle */}
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((prev) => !prev)}
+            title={t('shell.activityBar.allTools')}
+            aria-label={t('shell.activityBar.allTools')}
+            aria-pressed={drawerOpen}
+            className={`mb-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition-colors ${
+              drawerOpen
+                ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <LayoutGrid className="h-4.5 w-4.5" />
+          </button>
+
+          {/* Command Palette (Ctrl+K) */}
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            title={t('shell.activityBar.commandPalette')}
+            aria-label={t('shell.activityBar.commandPalette')}
+            className="mb-1.5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <Search className="h-4 w-4" />
+          </button>
+
           <div className="mb-2 h-px w-6 bg-[var(--border-subtle)]" />
 
-          {/* Tool Suite Icons */}
+          {/* 5 Pinned Tools */}
           <nav className="flex flex-1 flex-col items-center gap-1.5">
-            {TOOL_REGISTRY.map((tool) => {
+            {pinnedTools.map((tool) => {
               const Icon = tool.icon;
-              const isAvailable = tool.status === 'active';
               return (
                 <button
                   key={tool.id}
                   type="button"
-                  disabled={!isAvailable}
-                  onClick={() => handleToolClick(tool.id, isAvailable)}
-                  title={
-                    isAvailable
-                      ? `${t(tool.nameKey)} — ${t('shell.activityBar.newToolTab')}`
-                      : `${t(tool.nameKey)} (${t('common.comingSoon')})`
-                  }
+                  onClick={() => handleOpenTool(tool.id)}
+                  title={`${t(tool.nameKey)} — ${t('shell.activityBar.newToolTab')}`}
                   aria-label={t(tool.nameKey)}
-                  className={`relative flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
-                    isAvailable
-                      ? 'cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                      : 'cursor-not-allowed text-[var(--text-disabled)] opacity-55'
-                  }`}
+                  className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
-                  {isAvailable && (
-                    <span
-                      className="absolute left-0 h-4 w-0.5 rounded-r"
-                      style={{ backgroundColor: tool.accentColor }}
-                    />
-                  )}
+                  <span
+                    className="absolute left-0 h-4 w-0.5 rounded-r"
+                    style={{ backgroundColor: tool.accentColor }}
+                  />
                   <Icon className="h-4.5 w-4.5" />
                 </button>
               );
@@ -133,14 +165,31 @@ export const AppShell: React.FC = () => {
           </div>
         </aside>
 
+        {/* Collapsible Categorized Tools Drawer */}
+        <ToolsDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          onOpenTool={handleOpenTool}
+        />
+
         {/* Dockview Multi-Tab / Split Workspace */}
         <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-          <WorkspaceDock ref={dockRef} />
+          <WorkspaceDock
+            ref={dockRef}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
         </main>
       </div>
 
       {/* Bottom Status Bar */}
       <StatusBar />
+
+      {/* Global Ctrl+K Command Palette */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onSelectTool={handleOpenTool}
+      />
     </div>
   );
 };

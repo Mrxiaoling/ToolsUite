@@ -1,0 +1,8 @@
+ArtInChip D13x memory map
+riscv64-unknown-elf-gcc
+FLASH 0x10000000 0x00200000
+RAM   0x20000000 0x00040000
+.text 0x10000000 0x00000080 build/app.o
+.rodata 0x10000080 0x00000020 build/app.o
+.data 0x20000000 0x00000010 build/app.o
+.bss 0x20000010 0x00000030 build/app.o

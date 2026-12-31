@@ -1,0 +1,16 @@
+Memory Configuration
+Name             Origin             Length
+FLASH            0x08000000         0x00100000
+
+Linker script and memory map
+.rodata          0x08000000         0x00000018
+ .rodata.a.str1.4
+                0x08000000        0x00000010 build/a.o
+ .rodata.b.str1.4
+                0x08000000        0x00000010 build/b.o
+ .rodata.c.str1.4
+                0x08000010        0x00000008 build/c.o
+ .rodata.d.str1.4
+                0x08000008        0x00000010 build/d.o
+.data            0x20000000         0x00000008 load address 0x08000018
+ .data.counter   0x20000000        0x00000008 build/main.o

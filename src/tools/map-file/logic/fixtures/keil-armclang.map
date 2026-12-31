@@ -1,0 +1,47 @@
+Component: ARM Compiler 6.19 Tool: armlink
+
+==============================================================================
+
+Image Symbol Table
+
+    Local Symbols
+
+    Symbol Name                              Value     Ov Type        Size  Object(Section)
+
+    ../startup/startup_stm32f407xx.o            0x00000000   Number         0  startup_stm32f407xx.o ABSOLUTE
+
+    Global Symbols
+
+    Symbol Name                              Value     Ov Type        Size  Object(Section)
+
+    Reset_Handler                             0x08000190   Thumb Code   136  startup_stm32f407xx.o(.text.Reset_Handler)
+    __main                                    0x08000188   Thumb Code     8  entry.o(.ARM.Collect$$$$00000000)
+
+Memory Map of the image
+
+  Image Entry point : 0x08000190
+
+  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x000003b8, Max: 0x00100000, ABSOLUTE)
+    Execution Region ER_IROM1 (Exec base: 0x08000000, Load base: 0x08000000, Size: 0x000003a8, Max: 0x00100000, ABSOLUTE)
+
+    Exec Addr    Load Addr    Size         Type   Attr      Idx    E Section Name        Object
+
+    0x08000000   0x08000000   0x00000188   Data   RO            3    .isr_vector         startup_stm32f407xx.o
+    0x08000188   0x08000188   0x00000008   Code   RO         3290  * .ARM.Collect$$$$00000000  mc_w.l(entry.o)
+    0x08000190   0x08000190   0x00000088   Code   RO         3001    .text.Reset_Handler  startup_stm32f407xx.o
+    0x08000218   0x08000218   0x0000012c   Code   RO         3021    .text               main.o
+    0x08000344   0x08000344   0x00000040   Code   RO         3022    .text               uart.o
+    0x08000384   0x08000384   0x00000024   Data   RO         3023    .rodata.str1.1      main.o
+    0x080003a8   0x080003a8   0x00000000   Code   RO         3291    .ARM.Collect$$$$00000001  entry.o
+
+    Execution Region RW_IRAM1 (Exec base: 0x20000000, Load base: 0x080003a8, Size: 0x00000610, Max: 0x00020000, ABSOLUTE)
+
+    Exec Addr    Load Addr    Size         Type   Attr      Idx    E Section Name        Object
+
+    0x20000000   0x080003a8   0x00000010   Data   RW         3024    .data               main.o
+    0x20000010   -            0x00000200   Zero   RW         3025    .bss                main.o
+    0x20000210   -            0x00000400   Zero   RW         3026    .bss                uart.o
+
+      Total RO  Size (Code + RO Data)                  936 (   0.91kB)
+      Total RW  Size (RW Data + ZI Data)              1552 (   1.52kB)
+      Total ROM Size (Code + RO Data + RW Data)        952 (   0.93kB)
